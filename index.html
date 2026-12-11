@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Adarsh's Tweaks</title>
+<style>
+  :root { --bg: #f4f5f7; --card: #ffffff; --text: #16181d; --muted: #646b78; --line: #e3e6eb; --accent: #1f5fe0; --accent-text: #ffffff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1114; --card: #191c21; --text: #eef0f3; --muted: #9aa2af; --line: #2a2e36; --accent: #5b8dff; --accent-text: #0b0d10; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 620px; margin: 0 auto; padding: 40px 16px 56px; }
+  h1 { margin: 0 0 6px; font-size: 28px; letter-spacing: -0.01em; }
+  p.lead { margin: 0 0 24px; color: var(--muted); }
+  .add { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+  .add a { padding: 11px 18px; border-radius: 10px; text-decoration: none; font-weight: 600; }
+  .add a.primary { background: var(--accent); color: var(--accent-text); }
+  .add a.secondary { border: 1px solid var(--line); color: var(--text); }
+  code { display: block; padding: 10px 12px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+  h2 { margin: 34px 0 10px; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+  ul { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+  li { display: flex; gap: 14px; align-items: center; padding: 14px 16px; }
+  li + li { border-top: 1px solid var(--line); }
+  li img { width: 48px; height: 48px; border-radius: 11px; flex: none; }
+  li strong { display: block; }
+  li span { color: var(--muted); font-size: 14px; }
+  footer { margin-top: 28px; color: var(--muted); font-size: 14px; }
+  footer a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Adarsh's Tweaks</h1>
+  <p class="lead">A package source for roothide jailbreaks on iOS 16. Add it once and updates show up in your package manager.</p>
+
+  <div class="add">
+    <a class="primary" href="sileo://source/https://cobradarsh.github.io/CarPrivacy/">Add to Sileo</a>
+    <a class="secondary" href="zbra://sources/add/https://cobradarsh.github.io/CarPrivacy/">Add to Zebra</a>
+  </div>
+  <code>https://cobradarsh.github.io/CarPrivacy/</code>
+
+  <h2>Packages</h2>
+  <ul>
+    <li>
+      <img src="https://raw.githubusercontent.com/cobradarsh/CarPrivacy/main/icons/CarPrivacy.png" alt="">
+      <div><strong>CarPrivacy</strong><span>Keeps notifications off your CarPlay screen and manages Location Services in the car.</span></div>
+    </li>
+    <li>
+      <img src="https://raw.githubusercontent.com/cobradarsh/CarPrivacy/main/icons/CallHider.png" alt="">
+      <div><strong>CallHider</strong><span>Silently hides calls and messages from chosen contacts.</span></div>
+    </li>
+    <li>
+      <img src="https://raw.githubusercontent.com/cobradarsh/CarPrivacy/main/icons/AMScreen.png" alt="">
+      <div><strong>AMScreen</strong><span>Call-screening screen for AnsweringMachine XS.</span></div>
+    </li>
+  </ul>
+
+  <footer>Built automatically from each tweak's latest release on <a href="https://github.com/cobradarsh">GitHub</a>.</footer>
+</main>
+</body>
+</html>
