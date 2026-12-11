@@ -11,10 +11,12 @@
 
 @interface NCNotificationOptions : NSObject <NSCopying, NSMutableCopying>
 @property (nonatomic, readonly) NSUInteger contentPreviewSetting;
+@property (nonatomic, readonly) BOOL shouldAnnounceForCarPlay;   // Siri reads it aloud in the car
 @end
 
 @interface NCMutableNotificationOptions : NCNotificationOptions
 - (void)setContentPreviewSetting:(NSUInteger)setting;
+- (void)setShouldAnnounceForCarPlay:(BOOL)announce;
 @end
 
 @interface NCNotificationRequest : NSObject <NSCopying, NSMutableCopying>

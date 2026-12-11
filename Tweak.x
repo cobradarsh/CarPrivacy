@@ -354,7 +354,8 @@ static BOOL CPIsCarDestination(id<CPNotificationDestination> destination) {
 
 // Layer B: edit the request before SpringBoard routes it. Dropping the CarPlay
 // destination leaves the banner / lock screen / Notification Center copies
-// alone; forcing "previews: never" hides the text on the phone as well.
+// alone; forcing "previews: never" hides the text on the phone as well, and
+// clearing the CarPlay announce flag keeps Siri from reading it aloud.
 
 static NSSet *CPDestinationsWithoutCar(NCNotificationRequest *request) {
     if (![request respondsToSelector:@selector(requestDestinations)]) return nil;
@@ -366,15 +367,29 @@ static NSSet *CPDestinationsWithoutCar(NCNotificationRequest *request) {
     return kept.count == destinations.count ? nil : kept;
 }
 
-static BOOL CPHidePreview(NCMutableNotificationRequest *request) {
-    if (![request respondsToSelector:@selector(options)] || ![request respondsToSelector:@selector(setOptions:)]) return NO;
+static BOOL CPAnnouncesInCar(NCNotificationRequest *request) {
+    if (![request respondsToSelector:@selector(options)]) return NO;
     NCNotificationOptions *options = request.options;
-    if (![options respondsToSelector:@selector(mutableCopyWithZone:)]) return NO;
+    return [options respondsToSelector:@selector(shouldAnnounceForCarPlay)] && options.shouldAnnounceForCarPlay;
+}
+
+// Applies the wanted edits to the request's options; reports which ones took.
+static void CPEditOptions(NCMutableNotificationRequest *request, BOOL hidePreview, BOOL muteAnnounce,
+                          BOOL *previewHidden, BOOL *announceMuted) {
+    if (![request respondsToSelector:@selector(options)] || ![request respondsToSelector:@selector(setOptions:)]) return;
+    NCNotificationOptions *options = request.options;
+    if (![options respondsToSelector:@selector(mutableCopyWithZone:)]) return;
     NCMutableNotificationOptions *edited = [options mutableCopy];
-    if (![edited respondsToSelector:@selector(setContentPreviewSetting:)]) return NO;
-    [edited setContentPreviewSetting:kCPPreviewNever];
-    [request setOptions:edited];
-    return YES;
+
+    if (hidePreview && [edited respondsToSelector:@selector(setContentPreviewSetting:)]) {
+        [edited setContentPreviewSetting:kCPPreviewNever];
+        *previewHidden = YES;
+    }
+    if (muteAnnounce && [edited respondsToSelector:@selector(setShouldAnnounceForCarPlay:)]) {
+        [edited setShouldAnnounceForCarPlay:NO];
+        *announceMuted = YES;
+    }
+    if (*previewHidden || *announceMuted) [request setOptions:edited];
 }
 
 // Remembers how the latest notification was routed, for the status screen.
@@ -386,7 +401,8 @@ static void CPRecordRequest(NCNotificationRequest *request, NSString *bundleID) 
     if ([request respondsToSelector:@selector(options)] && [request.options respondsToSelector:@selector(contentPreviewSetting)]) {
         previews = [NSString stringWithFormat:@"%lu", (unsigned long)request.options.contentPreviewSetting];
     }
-    NSString *summary = [NSString stringWithFormat:@"%@ -> [%@], preview setting %@", bundleID, destinations, previews];
+    NSString *summary = [NSString stringWithFormat:@"%@ -> [%@], preview setting %@, announce in car: %@",
+                         bundleID, destinations, previews, CPAnnouncesInCar(request) ? @"yes" : @"no"];
     dispatch_async(dispatch_get_main_queue(), ^{
         static CFAbsoluteTime lastWrite;
         gLastRequest = summary;
@@ -407,18 +423,27 @@ static NCNotificationRequest *CPProcessRequest(NCNotificationRequest *request) {
     BOOL hidden = [rules hidesApp:bundleID];
     BOOL hidePreview = rules.inCar && (rules.phonePreviews == CPPhonePreviewsAllApps ||
                                        (rules.phonePreviews == CPPhonePreviewsSameApps && hidden));
+    BOOL muteAnnounce = hidden && CPAnnouncesInCar(request);
     NSSet *kept = hidden ? CPDestinationsWithoutCar(request) : nil;
-    if (!kept && !hidePreview) return request;
+    if (!kept && !hidePreview && !muteAnnounce) return request;
     if (![request respondsToSelector:@selector(mutableCopyWithZone:)]) return request;
 
     NCMutableNotificationRequest *copy = [request mutableCopy];
+    BOOL previewHidden = NO, announceMuted = NO;
+    CPEditOptions(copy, hidePreview, muteAnnounce, &previewHidden, &announceMuted);
+
     if (kept && [copy respondsToSelector:@selector(setRequestDestinations:)]) {
         [copy setRequestDestinations:kept];
-        CPNoteSuppressed(request, @"request destinations");
+        CPNoteSuppressed(request, announceMuted ? @"request destinations + announce off" : @"request destinations");
+    } else if (announceMuted) {
+        CPNoteSuppressed(request, @"announce off");
     }
-    if (hidePreview && CPHidePreview(copy)) {
+    if (previewHidden) {
         CPLog(@"Hid the preview of %@ on the phone", bundleID);
-        dispatch_async(dispatch_get_main_queue(), ^{ gLastPreviewHidden = bundleID; });
+        dispatch_async(dispatch_get_main_queue(), ^{
+            gLastPreviewHidden = bundleID;
+            CPWriteStatus();
+        });
     }
     return copy ?: request;
 }

@@ -1,6 +1,6 @@
 Package: com.adarsh.carprivacy
 Name: CarPrivacy
-Version: 1.1.0
+Version: 1.1.1
 Architecture: iphoneos-arm64e
 Description: Keep notifications off your CarPlay screen (per app and per car), hide message previews on the phone while driving, and turn Location Services on automatically in the car.
 Maintainer: Adarsh

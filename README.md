@@ -3,7 +3,7 @@
 A roothide tweak for iOS 16 (built for iPhone 14 Pro Max, iOS 16.5).
 
 **Notification Privacy**
-- Keeps notifications off the CarPlay screen. They still arrive on your iPhone.
+- Keeps notifications off the CarPlay screen, and asks iOS not to have Siri announce them in the car. They still arrive on your iPhone.
 - Two modes: **Hide Chosen Apps**, or **Show Only Chosen Apps** (everything else is hidden).
 - **Hide Previews on iPhone**: while the phone is in the car, the message text is hidden on the phone's own lock screen and banners too, for the same apps or for all apps.
 - A **Control Center switch** turns Notification Privacy off and on (needs CCSupport; add "CarPrivacy" under Settings → Control Center).
@@ -83,6 +83,7 @@ If OpenSSH is installed on the phone, you can instead run `make do THEOS_DEVICE_
 ## Known limitations
 
 - **CarPlay vs. plain Bluetooth screens:** car-screen hiding filters the **CarPlay** screen. A car without CarPlay that shows messages over plain Bluetooth reads them through the Bluetooth Message Access Profile, which only carries SMS/iMessage and can't be filtered per app from SpringBoard. For those cars, use iOS's own per-car **Show Notifications** switch under Settings → Bluetooth → (i).
+- **Updates through Sileo** appear when `Version` in `control` goes up; a rebuild with the same version number is not offered as an update.
 - **Hidden previews stay hidden:** a notification that arrived while previews were hidden keeps showing as hidden after the drive, until you open its app.
 - **Show Only Chosen Apps with nothing chosen** hides every app.
 - The tweak uses private iOS APIs. Their names were checked against the iOS 16.5 (20F66) system files, and each one is looked up at runtime, so a missing one does nothing instead of crashing. How iOS reacts to them still needs a real drive to confirm; use the status screen above.
