@@ -1,0 +1,107 @@
+name: Update Sileo repo
+
+# Publishes an APT repo (for Sileo / Zebra) on the gh-pages branch, holding the
+# newest roothide .deb from the latest release of each tweak.
+
+on:
+  workflow_run:
+    workflows: ["Build .deb"]
+    types: [completed]
+  push:
+    branches: [main]
+    paths: ["repo/**", ".github/workflows/repo.yml"]
+  schedule:
+    - cron: "17 * * * *"   # picks up new CallHider / AMScreen releases
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sileo-repo
+  cancel-in-progress: false
+
+env:
+  TWEAK_REPOS: CarPrivacy CallHider AMX
+
+jobs:
+  index:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Fetch the published repo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if ! git clone --quiet --depth 1 --branch gh-pages "$remote" site; then
+            mkdir site
+            git -C site init --quiet --initial-branch gh-pages
+            git -C site remote add origin "$remote"
+          fi
+
+      - name: Download the newest .deb of each tweak
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p new/debs
+          for repo in $TWEAK_REPOS; do
+            url=$(gh api "repos/${GITHUB_REPOSITORY_OWNER}/${repo}/releases?per_page=30" --jq '
+              [.[] | select(.draft | not)] | sort_by(.published_at) | reverse
+              | [.[].assets[] | select(.name | endswith("_iphoneos-arm64e.deb"))][0].browser_download_url // empty')
+            if [ -z "$url" ]; then
+              echo "::warning::${repo} has no release with a roothide .deb; skipping it"
+              continue
+            fi
+            echo "${repo}: ${url}"
+            curl --fail --silent --show-error --location --output "new/debs/$(basename "$url")" "$url"
+          done
+          ls -l new/debs
+
+      - name: Build the package index
+        run: |
+          set -euo pipefail
+          cp repo/index.html repo/CydiaIcon.png new/
+          touch new/.nojekyll
+          cd new
+          dpkg-scanpackages --multiversion debs /dev/null > Packages
+
+          # Nothing new: leave the published repo alone (Release carries a date).
+          if [ -f ../site/Packages ] && cmp -s Packages ../site/Packages \
+             && cmp -s index.html ../site/index.html && cmp -s CydiaIcon.png ../site/CydiaIcon.png; then
+            echo "Repo is already up to date."
+            echo "CHANGED=no" >> "$GITHUB_ENV"
+            exit 0
+          fi
+
+          gzip -9 --no-name --keep Packages
+          bzip2 -9 --keep Packages
+          xz -9 --keep Packages
+          zstd -19 --quiet --keep Packages
+          apt-ftparchive \
+            -o APT::FTPArchive::Release::Origin="Adarsh's Tweaks" \
+            -o APT::FTPArchive::Release::Label="Adarsh's Tweaks" \
+            -o APT::FTPArchive::Release::Suite="stable" \
+            -o APT::FTPArchive::Release::Version="1.0" \
+            -o APT::FTPArchive::Release::Codename="ios" \
+            -o APT::FTPArchive::Release::Architectures="iphoneos-arm64e" \
+            -o APT::FTPArchive::Release::Components="main" \
+            -o APT::FTPArchive::Release::Description="CarPrivacy, CallHider and AMScreen for roothide iOS 16" \
+            release . > ../Release
+          mv ../Release Release
+          echo "CHANGED=yes" >> "$GITHUB_ENV"
+
+      - name: Publish
+        if: env.CHANGED == 'yes'
+        run: |
+          set -euo pipefail
+          find site -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -a new/. site/
+          cd site
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit --quiet -m "Update repo: $(grep -E '^(Package|Version):' Packages | awk '{print $2}' | paste -sd' ' -)"
+          git push --quiet origin gh-pages

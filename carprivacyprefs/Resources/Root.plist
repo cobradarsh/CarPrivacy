@@ -343,7 +343,7 @@
 			<key>label</key>
 			<string>Troubleshooting</string>
 			<key>footerText</key>
-			<string>"Simulate Car Connected" makes CarPrivacy behave as if your car just connected, so you can test without driving. Turn it off again afterwards. Debug logging writes "[CarPrivacy]" lines to the system log and records how the latest notification was routed, shown in Status.</string>
+			<string>"Simulate Car Connected" makes CarPrivacy behave as if your car just connected, so you can test without driving. Turn it off again afterwards. Debug logging writes "[CarPrivacy]" lines to the system log.</string>
 		</dict>
 		<dict>
 			<key>cell</key>

@@ -184,7 +184,8 @@ static void CPRebuildRules(void) {
 
 #pragma mark - Status (shown in Settings > CarPrivacy > Show Status)
 
-static NSMutableOrderedSet<NSString *> *gHookedDestinations;
+static NSMutableSet<NSString *> *gHookedClasses;           // class names, for de-duplication
+static NSMutableArray<NSString *> *gHookedDestinations;    // "Class (methods)", main thread only
 static NSString *gLastSuppressed;
 static NSString *gLastPreviewHidden;
 static NSString *gLastRequest;
@@ -207,7 +208,7 @@ static void CPWriteStatus(void) {
         @"privacyOn":          @(rules.privacyOn),
         @"activeCar":          CPActiveCarName() ?: @"",
         @"rules":              rulesSummary,
-        @"hookedDestinations": gHookedDestinations.array ?: @[],
+        @"hookedDestinations": [gHookedDestinations copy] ?: @[],
         @"lastSuppressed":     gLastSuppressed ?: @"",
         @"lastPreviewHidden":  gLastPreviewHidden ?: @"",
         @"lastRequest":        gLastRequest ?: @"",
@@ -278,8 +279,8 @@ static BOOL CPLooksCarRelated(id value) {
 // (SBNotificationCarPlayDestination on iOS 16). Hooks are installed per class
 // with blocks so several candidate classes can be handled by the same code.
 
-static void CPHookBoolMethod(Class cls, SEL sel) {
-    if (!class_getInstanceMethod(cls, sel)) return;
+static BOOL CPHookBoolMethod(Class cls, SEL sel) {
+    if (!class_getInstanceMethod(cls, sel)) return NO;
     __block BOOL (*orig)(id, SEL, id) = NULL;
     IMP replacement = imp_implementationWithBlock(^BOOL(id self_, id request) {
         if (CPShouldHideFromCar(request)) {
@@ -289,10 +290,11 @@ static void CPHookBoolMethod(Class cls, SEL sel) {
         return orig ? orig(self_, sel, request) : YES;
     });
     MSHookMessageEx(cls, sel, replacement, (IMP *)&orig);
+    return YES;
 }
 
-static void CPHookVoidMethod1(Class cls, SEL sel) {
-    if (!class_getInstanceMethod(cls, sel)) return;
+static BOOL CPHookVoidMethod1(Class cls, SEL sel) {
+    if (!class_getInstanceMethod(cls, sel)) return NO;
     __block void (*orig)(id, SEL, id) = NULL;
     IMP replacement = imp_implementationWithBlock(^(id self_, id request) {
         if (CPShouldHideFromCar(request)) {
@@ -302,10 +304,11 @@ static void CPHookVoidMethod1(Class cls, SEL sel) {
         if (orig) orig(self_, sel, request);
     });
     MSHookMessageEx(cls, sel, replacement, (IMP *)&orig);
+    return YES;
 }
 
-static void CPHookVoidMethod2(Class cls, SEL sel) {
-    if (!class_getInstanceMethod(cls, sel)) return;
+static BOOL CPHookVoidMethod2(Class cls, SEL sel) {
+    if (!class_getInstanceMethod(cls, sel)) return NO;
     __block void (*orig)(id, SEL, id, id) = NULL;
     IMP replacement = imp_implementationWithBlock(^(id self_, id request, id other) {
         if (CPShouldHideFromCar(request)) {
@@ -315,24 +318,30 @@ static void CPHookVoidMethod2(Class cls, SEL sel) {
         if (orig) orig(self_, sel, request, other);
     });
     MSHookMessageEx(cls, sel, replacement, (IMP *)&orig);
+    return YES;
 }
 
 static void CPHookCarDestinationClass(Class cls) {
     if (!cls) return;
     NSString *name = NSStringFromClass(cls);
-    @synchronized (gHookedDestinations) {
-        if ([gHookedDestinations containsObject:name]) return;
-        [gHookedDestinations addObject:name];
+    @synchronized (gHookedClasses) {
+        if ([gHookedClasses containsObject:name]) return;
+        [gHookedClasses addObject:name];
     }
 
-    CPHookBoolMethod(cls, @selector(canReceiveNotificationRequest:));
-    CPHookVoidMethod1(cls, @selector(postNotificationRequest:));
-    CPHookVoidMethod2(cls, @selector(postNotificationRequest:forCoalescedNotification:));
-    CPHookVoidMethod1(cls, @selector(modifyNotificationRequest:));
-    CPHookVoidMethod2(cls, @selector(modifyNotificationRequest:forCoalescedNotification:));
+    NSMutableArray *methods = [NSMutableArray array];
+    if (CPHookBoolMethod(cls, @selector(canReceiveNotificationRequest:))) [methods addObject:@"canReceive"];
+    if (CPHookVoidMethod1(cls, @selector(postNotificationRequest:))) [methods addObject:@"post"];
+    if (CPHookVoidMethod2(cls, @selector(postNotificationRequest:forCoalescedNotification:))) [methods addObject:@"post:coalesced"];
+    if (CPHookVoidMethod1(cls, @selector(modifyNotificationRequest:))) [methods addObject:@"modify"];
+    if (CPHookVoidMethod2(cls, @selector(modifyNotificationRequest:forCoalescedNotification:))) [methods addObject:@"modify:coalesced"];
 
-    CPLog(@"Hooked CarPlay notification destination %@", name);
-    CPWriteStatusOnMain();
+    NSString *summary = [NSString stringWithFormat:@"%@ (%@)", name, methods.count ? [methods componentsJoinedByString:@", "] : @"no methods found"];
+    CPLog(@"Hooked CarPlay notification destination %@", summary);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [gHookedDestinations addObject:summary];
+        CPWriteStatus();
+    });
 }
 
 static BOOL CPIsCarDestination(id<CPNotificationDestination> destination) {
@@ -368,7 +377,8 @@ static BOOL CPHidePreview(NCMutableNotificationRequest *request) {
     return YES;
 }
 
-static void CPRecordRequestForDebug(NCNotificationRequest *request, NSString *bundleID) {
+// Remembers how the latest notification was routed, for the status screen.
+static void CPRecordRequest(NCNotificationRequest *request, NSString *bundleID) {
     NSString *destinations = @"?", *previews = @"?";
     if ([request respondsToSelector:@selector(requestDestinations)]) {
         destinations = [[request.requestDestinations.allObjects valueForKey:@"description"] componentsJoinedByString:@", "];
@@ -377,13 +387,19 @@ static void CPRecordRequestForDebug(NCNotificationRequest *request, NSString *bu
         previews = [NSString stringWithFormat:@"%lu", (unsigned long)request.options.contentPreviewSetting];
     }
     NSString *summary = [NSString stringWithFormat:@"%@ -> [%@], preview setting %@", bundleID, destinations, previews];
-    dispatch_async(dispatch_get_main_queue(), ^{ gLastRequest = summary; });
+    dispatch_async(dispatch_get_main_queue(), ^{
+        static CFAbsoluteTime lastWrite;
+        gLastRequest = summary;
+        if (CFAbsoluteTimeGetCurrent() - lastWrite < 10.0) return;
+        lastWrite = CFAbsoluteTimeGetCurrent();
+        CPWriteStatus();
+    });
 }
 
 static NCNotificationRequest *CPProcessRequest(NCNotificationRequest *request) {
     NSString *bundleID = CPBundleID(request);
     if (!bundleID) return request;
-    if (gDebug) CPRecordRequestForDebug(request, bundleID);
+    CPRecordRequest(request, bundleID);
 
     CPRules *rules = CPCurrentRules();
     if (!rules.privacyOn) return request;
@@ -711,7 +727,8 @@ static void CPStatusRequested(CFNotificationCenterRef center, void *observer, CF
 }
 
 %ctor {
-    gHookedDestinations = [NSMutableOrderedSet orderedSet];
+    gHookedClasses = [NSMutableSet set];
+    gHookedDestinations = [NSMutableArray array];
     CPReloadPrefs();
     CPRebuildRules();
 

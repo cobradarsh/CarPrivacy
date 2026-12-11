@@ -64,7 +64,7 @@
                 @"Notification Privacy: %@\nRules: %@\n\n"
                 @"Location Services on: %@\nLast location action:\n%@\n\n"
                 @"CarPlay screen hook:\n%@\n\nLast hidden from car screen:\n%@\n\n"
-                @"Last preview hidden on iPhone:\n%@\n\nLast notification (debug):\n%@\n\nUpdated: %@",
+                @"Last preview hidden on iPhone:\n%@\n\nLast notification:\n%@\n\nUpdated: %@",
                 yesNo(@"inCar"), [status[@"simulated"] boolValue] ? @" (simulated)" : @"",
                 yesNo(@"carPlayActive"), yesNo(@"bluetoothActive"), text(@"activeCar"),
                 yesNo(@"privacyOn"), text(@"rules"),
