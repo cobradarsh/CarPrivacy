@@ -1,0 +1,33 @@
+Architectures: iphoneos-arm64e
+Codename: ios
+Components: main
+Date: Fri, 11 Dec 2026 01:23:48 +0000
+Description: CarPrivacy, CallHider and AMScreen for roothide iOS 16
+Label: Adarsh's Tweaks
+Origin: Adarsh's Tweaks
+Suite: stable
+Version: 1.0
+MD5Sum:
+ 92530058461bdee09175606cafbdd701             2083 Packages
+ fee172aba8693070281dc7f51b103ea0             1117 Packages.bz2
+ 27cfce6c2e77812c5947f7dd120425f0             1009 Packages.gz
+ a66d7b2f323f6b808995fb50cb7d3885             1092 Packages.xz
+ d54a59fedc1f1bda1af0b9e25ca6535f             1021 Packages.zst
+SHA1:
+ 2164d81dedbe87a71be29069ab31d421ca0f4bb2             2083 Packages
+ 48d15a7683ec6a5071e536ad7f2e0a61ee59678c             1117 Packages.bz2
+ 03c55151f65703f85e6b77ff362779da8c917f77             1009 Packages.gz
+ 097a5b4a6c2341fb29516716ae67237d13fd6c25             1092 Packages.xz
+ b2feae362c539066f45e50c974941ff1a6bcd583             1021 Packages.zst
+SHA256:
+ c20e2f1908fee7a0421ec4bdf34ee63177151c13b100849b0702ed7c82cceaf2             2083 Packages
+ 8a21810ac93fc747fe5892cc7df2f3789b6abc38500126257cbc8cf92729239f             1117 Packages.bz2
+ c3b9e07abe2adb56166929c0bdb4e826228b2e846da9428562b81cba892f6429             1009 Packages.gz
+ c23582da26fa60ca703f0ff47a48fca84c35ecfb08d3c1284d5e8e37324bde4e             1092 Packages.xz
+ 938c7fabe1481fcb224c746953fa6c471601cf7ca43c04e565f69d409958b1b5             1021 Packages.zst
+SHA512:
+ 35d70e4be71422cdd9c0806ed968ce5be55660c80c31e7f65cd761bff5064fd637335ad3a39c9980a1715f932f310099f9dfd3cae320063caefbf087867581ab             2083 Packages
+ 782ff4d470cc72255573d092b6cdca0b57f45441ab48ba00ba938812a8c916320bdd0620e91cc4c121e38ea148da6ecc3c99e93b1bfe429784cea4a15c676005             1117 Packages.bz2
+ c32a2d8c0f1888c22a0717e5eed8031a85596aae5a50e5c687580495666186e9358a5e591332ce27c2eb30e468b3190db6f89490074ba7ce589149a2447f4898             1009 Packages.gz
+ e61385bea260286b07f3560c4b6ecf6a9294cef7f6c8a575c5edd2beeb34b3f9a61e62ceddbd3f86b32df4f4b42c4f17ffb26d3c74067847c3c98178a21c6083             1092 Packages.xz
+ 10bbb0af6f82021ab11b32ae9675711e74d34cc2de1b72c09f1f081a4bfeee970965706fdc49c4394a26347741f1de9116875fce436aa45a0a47436e4ad8d74e             1021 Packages.zst

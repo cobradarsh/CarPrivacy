@@ -1,0 +1,52 @@
+Package: com.adarsh.carprivacy
+Version: 1.1.0
+Architecture: iphoneos-arm64e
+Maintainer: Adarsh
+Installed-Size: 620
+Depends: mobilesubstrate (>= 0.9.5000), preferenceloader, com.opa334.altlist
+Recommends: com.opa334.ccsupport
+Filename: debs/com.adarsh.carprivacy_1.1.0_iphoneos-arm64e.deb
+Size: 45030
+MD5sum: 92edc2107837669c6c1850f8dfca2c52
+SHA1: 2973017cf713bedf7f692814ac7caed2d990b873
+SHA256: 44f5ca0cd19e56030eaca9cfa15df75e141d9f2755060cb86368f77d9a922540
+Section: Tweaks
+Description: Keep notifications off your CarPlay screen (per app and per car), hide message previews on the phone while driving, and turn Location Services on automatically in the car.
+Author: Adarsh
+Icon: https://raw.githubusercontent.com/cobradarsh/CarPrivacy/main/icons/CarPrivacy.png
+Name: CarPrivacy
+
+Package: com.cobradarsh.callhider
+Version: 1.8.3
+Architecture: iphoneos-arm64e
+Maintainer: cobradarsh
+Installed-Size: 532
+Depends: mobilesubstrate, preferenceloader, firmware (>= 16.0)
+Filename: debs/com.cobradarsh.callhider_1.8.3_iphoneos-arm64e.deb
+Size: 86262
+MD5sum: fe72d7156b0cc97ffa695fe3df6f9d02
+SHA1: f04ae08da15334373424091c9e3ef0508b5ac8f5
+SHA256: 7906f66a84b94b718169917a659fcc1b0fb7742808bde065521a5984635c7dd2
+Section: Tweaks
+Description: Silently hide incoming calls (cellular and VoIP) from selected contacts behind a movable red indicator — no screen wake, no banner, no ring.
+Author: cobradarsh
+Icon: https://raw.githubusercontent.com/cobradarsh/CallHider/main/icon.png
+Name: CallHider
+
+Package: com.personal.amscreen
+Version: 0.4.6
+Architecture: iphoneos-arm64e
+Maintainer: me
+Installed-Size: 240
+Depends: mobilesubstrate, net.limneos.answeringmachinex-rootless
+Filename: debs/com.personal.amscreen_0.4.6_iphoneos-arm64e.deb
+Size: 26566
+MD5sum: 359f1eba891f42fa2dba9e283dd74ded
+SHA1: 1bef34c2b91263a9173ffc27912c787558bbb28d
+SHA256: 011cbaf9fbd346005bb8b9a5483cdc3d936f7a4bc2c6716c7c6db4a624fd23f1
+Section: Tweaks
+Description: Call-screening screen companion for AnsweringMachine XS
+Author: me
+Icon: https://raw.githubusercontent.com/cobradarsh/AMX/main/icon.png
+Name: AMScreen
+
