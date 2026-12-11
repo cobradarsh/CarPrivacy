@@ -1,25 +1,31 @@
 // Private iOS interfaces used by CarPrivacy.
 // Everything here is looked up at runtime (NSClassFromString / respondsToSelector)
 // so a missing class or method on a given iOS build is a no-op, not a crash.
+// Names were checked against the iOS 16.5 (20F66) shared cache and SDK stubs.
 
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import <CoreLocation/CoreLocation.h>
 
-#pragma mark - SpringBoard
+#pragma mark - UserNotificationsKit (notification routing inside SpringBoard)
 
-@interface SpringBoard : UIApplication
+@interface NCNotificationOptions : NSObject <NSCopying, NSMutableCopying>
+@property (nonatomic, readonly) NSUInteger contentPreviewSetting;
 @end
 
-#pragma mark - UserNotificationsKit (notification routing inside SpringBoard)
+@interface NCMutableNotificationOptions : NCNotificationOptions
+- (void)setContentPreviewSetting:(NSUInteger)setting;
+@end
 
 @interface NCNotificationRequest : NSObject <NSCopying, NSMutableCopying>
 @property (nonatomic, copy, readonly) NSString *sectionIdentifier;   // app bundle ID
-@property (nonatomic, copy, readonly) NSSet *requestDestinations;    // e.g. banner, lock screen, CarPlay
+@property (nonatomic, copy, readonly) NSSet *requestDestinations;    // e.g. BulletinDestinationBanner, BulletinDestinationCar
+@property (nonatomic, readonly) NCNotificationOptions *options;
 @end
 
 @interface NCMutableNotificationRequest : NCNotificationRequest
 - (void)setRequestDestinations:(NSSet *)destinations;
+- (void)setOptions:(NCNotificationOptions *)options;
 @end
 
 @protocol CPNotificationDestination <NSObject>
@@ -31,6 +37,18 @@
 - (void)postNotificationWithRequest:(NCNotificationRequest *)request;
 - (void)modifyNotificationWithRequest:(NCNotificationRequest *)request;
 - (void)addDestination:(id<CPNotificationDestination>)destination;
+- (void)registerDestination:(id<CPNotificationDestination>)destination;
+@end
+
+#pragma mark - SpringBoard
+
+// Owns the CarPlay destination (SBNotificationCarPlayDestination on iOS 16).
+@interface SBNCNotificationDispatcher : NSObject
+- (id)carDestination;
+@end
+
+@interface SpringBoard : UIApplication
+- (SBNCNotificationDispatcher *)notificationDispatcher;
 @end
 
 #pragma mark - CoreLocation (private)
@@ -54,6 +72,11 @@
 @end
 
 #pragma mark - CarKit.framework
+
+@interface CARSession : NSObject
+- (id)MFiCertificateSerialNumber;   // identifies the car's CarPlay hardware
+- (id)configuration;                // CARSessionConfiguration: vehicleName, name, ...
+@end
 
 @protocol CARSessionObserving <NSObject>
 @optional

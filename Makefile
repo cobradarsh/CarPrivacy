@@ -15,5 +15,5 @@ CarPrivacy_FRAMEWORKS = UIKit CoreLocation AVFoundation
 
 include $(THEOS_MAKE_PATH)/tweak.mk
 
-SUBPROJECTS += carprivacyprefs
+SUBPROJECTS += carprivacyprefs carprivacycc
 include $(THEOS_MAKE_PATH)/aggregate.mk

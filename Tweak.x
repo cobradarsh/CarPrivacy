@@ -1,10 +1,13 @@
 // CarPrivacy — runs inside SpringBoard.
 //
-// Part 1: hides notifications from chosen apps on the CarPlay screen
-//         (they still arrive normally on the phone).
+// Part 1: keeps notifications off the CarPlay screen, either for chosen apps
+//         or for every app except chosen ones. Optionally also hides message
+//         previews on the phone itself while it is in the car.
 // Part 2: turns Location Services on when the phone joins your car
 //         (CarPlay and/or chosen Bluetooth devices) and, depending on the
 //         chosen mode, back off when you leave.
+//
+// Each car can have its own rules; a car without custom rules uses the defaults.
 
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
@@ -15,11 +18,7 @@
 #import <dlfcn.h>
 #import <os/lock.h>
 #import "Headers/Private.h"
-
-#define kPrefsDomain   CFSTR("com.adarsh.carprivacy")
-#define kStateDomain   CFSTR("com.adarsh.carprivacy.state")
-#define kPrefsChanged  CFSTR("com.adarsh.carprivacy/prefsChanged")
-#define kStatusRequest CFSTR("com.adarsh.carprivacy/statusRequest")
+#import "Shared.h"
 
 #define CPLog(fmt, ...) do { if (gDebug) NSLog(@"[CarPrivacy] " fmt, ##__VA_ARGS__); } while (0)
 
@@ -29,28 +28,44 @@ typedef NS_ENUM(NSInteger, CPLocationOffMode) {
     CPLocationOffModeNever   = 2, // never turn off
 };
 
+typedef NS_ENUM(NSInteger, CPListMode) {
+    CPListModeHideChosen     = 0, // hide the chosen apps
+    CPListModeShowOnlyChosen = 1, // hide every app except the chosen ones
+};
+
+typedef NS_ENUM(NSInteger, CPPhonePreviews) {
+    CPPhonePreviewsOff      = 0,
+    CPPhonePreviewsSameApps = 1, // the apps that are hidden from the car screen
+    CPPhonePreviewsAllApps  = 2,
+};
+
+// A notification's own "Show Previews: Never" value.
+static const NSUInteger kCPPreviewNever = 2;
+
 #pragma mark - Preferences
 
 static BOOL gEnabled = YES;
 static BOOL gTriggerCarPlay = YES;
 static BOOL gTriggerBluetooth = YES;
-static BOOL gSuppressEnabled = YES;
-static BOOL gLocationEnabled = YES;
+static BOOL gSimulate = NO;
 static BOOL gDebug = NO;
 static CPLocationOffMode gOffMode = CPLocationOffModeRestore;
 static double gDisconnectDelay = 20.0;
-static NSSet<NSString *> *gBlockedApps;   // also read from SpringBoard's notification queues
-static os_unfair_lock gBlockedAppsLock = OS_UNFAIR_LOCK_INIT;
 static NSSet<NSString *> *gCarAddresses;  // uppercase MAC addresses
 static NSSet<NSString *> *gCarNames;      // lowercase device names
 
 static id CPPref(NSString *key) {
-    return CFBridgingRelease(CFPreferencesCopyAppValue((__bridge CFStringRef)key, kPrefsDomain));
+    return CFBridgingRelease(CFPreferencesCopyAppValue((__bridge CFStringRef)key, kCPPrefsDomain));
 }
 
 static BOOL CPBool(NSString *key, BOOL fallback) {
     id value = CPPref(key);
     return [value respondsToSelector:@selector(boolValue)] ? [value boolValue] : fallback;
+}
+
+static NSInteger CPInteger(NSString *key, NSInteger fallback) {
+    id value = CPPref(key);
+    return [value respondsToSelector:@selector(integerValue)] ? [value integerValue] : fallback;
 }
 
 static NSSet<NSString *> *CPNormalizedSet(NSArray *items, BOOL uppercase) {
@@ -63,27 +78,27 @@ static NSSet<NSString *> *CPNormalizedSet(NSArray *items, BOOL uppercase) {
     return set;
 }
 
+static NSSet<NSString *> *CPStringSet(NSString *key) {
+    id value = CPPref(key);
+    NSMutableSet *set = [NSMutableSet set];
+    if ([value isKindOfClass:NSArray.class]) {
+        for (id item in value) if ([item isKindOfClass:NSString.class]) [set addObject:item];
+    }
+    return set;
+}
+
 static void CPReloadPrefs(void) {
-    CFPreferencesAppSynchronize(kPrefsDomain);
+    CFPreferencesAppSynchronize(kCPPrefsDomain);
 
     gEnabled          = CPBool(@"enabled", YES);
     gTriggerCarPlay   = CPBool(@"triggerCarPlay", YES);
     gTriggerBluetooth = CPBool(@"triggerBluetooth", YES);
-    gSuppressEnabled  = CPBool(@"suppressEnabled", YES);
-    gLocationEnabled  = CPBool(@"locationEnabled", YES);
+    gSimulate         = CPBool(@"simulateInCar", NO);
     gDebug            = CPBool(@"debugLogging", NO);
-
-    id mode = CPPref(@"locationOffMode");
-    gOffMode = [mode respondsToSelector:@selector(integerValue)] ? (CPLocationOffMode)[mode integerValue] : CPLocationOffModeRestore;
+    gOffMode          = (CPLocationOffMode)CPInteger(@"locationOffMode", CPLocationOffModeRestore);
 
     id delay = CPPref(@"disconnectDelay");
     gDisconnectDelay = [delay respondsToSelector:@selector(doubleValue)] ? MAX(0.0, [delay doubleValue]) : 20.0;
-
-    id apps = CPPref(@"blockedApps");
-    NSSet *blocked = [NSSet setWithArray:[apps isKindOfClass:NSArray.class] ? apps : @[]];
-    os_unfair_lock_lock(&gBlockedAppsLock);
-    gBlockedApps = blocked;
-    os_unfair_lock_unlock(&gBlockedAppsLock);
 
     id addresses = CPPref(@"carDevices");
     gCarAddresses = CPNormalizedSet([addresses isKindOfClass:NSArray.class] ? addresses : @[], YES);
@@ -92,53 +107,154 @@ static void CPReloadPrefs(void) {
     gCarNames = CPNormalizedSet([names isKindOfClass:NSString.class] ? [names componentsSeparatedByString:@","] : @[], NO);
 }
 
-#pragma mark - Status (shown in Settings > CarPrivacy > Show Status)
+#pragma mark - Car state
 
 static BOOL gCarPlaySession;   // from CarKit callbacks
 static BOOL gCarPlayActive;    // CarKit session or CarPlay audio route
 static BOOL gBluetoothActive;  // a chosen car Bluetooth device is connected
 static BOOL gInCar;
-static NSString *gMatchedDevice;
+static NSString *gCarPlayCarID, *gCarPlayCarName;
+static NSString *gBluetoothCarID, *gBluetoothCarName;
+
+// The car whose rules apply right now. CarPlay wins over Bluetooth.
+static NSString *CPActiveCarID(void) {
+    if (gCarPlayActive) return gCarPlayCarID ?: @"carplay";
+    if (gBluetoothActive) return gBluetoothCarID;
+    return nil;
+}
+
+static NSString *CPActiveCarName(void) {
+    if (gCarPlayActive) return gCarPlayCarName ?: @"CarPlay";
+    if (gBluetoothActive) return gBluetoothCarName;
+    return nil;
+}
+
+#pragma mark - Rules
+
+// An immutable snapshot of the rules in force. Built on the main thread and
+// read from SpringBoard's notification queues.
+@interface CPRules : NSObject
+@property (nonatomic) BOOL privacyOn;
+@property (nonatomic) BOOL inCar;
+@property (nonatomic) BOOL custom;                // from the car's own rules
+@property (nonatomic) CPListMode listMode;
+@property (nonatomic, copy) NSSet<NSString *> *apps;
+@property (nonatomic) CPPhonePreviews phonePreviews;
+@property (nonatomic) BOOL locationEnabled;
+- (BOOL)hidesApp:(NSString *)bundleID;
+@end
+
+@implementation CPRules
+- (BOOL)hidesApp:(NSString *)bundleID {
+    BOOL chosen = [self.apps containsObject:bundleID];
+    return self.listMode == CPListModeShowOnlyChosen ? !chosen : chosen;
+}
+@end
+
+static CPRules *gRules;
+static os_unfair_lock gRulesLock = OS_UNFAIR_LOCK_INIT;
+
+static CPRules *CPCurrentRules(void) {
+    os_unfair_lock_lock(&gRulesLock);
+    CPRules *rules = gRules;
+    os_unfair_lock_unlock(&gRulesLock);
+    return rules;
+}
+
+static void CPRebuildRules(void) {
+    NSString *carID = CPActiveCarID();
+    BOOL custom = carID && CPBool(CPCarKey(carID, @"custom"), NO);
+    NSString *(^key)(NSString *) = ^NSString *(NSString *setting) {
+        return custom ? CPCarKey(carID, setting) : setting;
+    };
+
+    CPRules *rules = [CPRules new];
+    rules.privacyOn = gEnabled && CPBool(@"suppressEnabled", YES);
+    rules.inCar = gInCar;
+    rules.custom = custom;
+    rules.listMode = (CPListMode)CPInteger(key(@"listMode"), CPListModeHideChosen);
+    rules.apps = CPStringSet(key(rules.listMode == CPListModeShowOnlyChosen ? @"allowedApps" : @"blockedApps"));
+    rules.phonePreviews = (CPPhonePreviews)CPInteger(key(@"phonePreviews"), CPPhonePreviewsOff);
+    rules.locationEnabled = gEnabled && CPBool(key(@"locationEnabled"), YES);
+
+    os_unfair_lock_lock(&gRulesLock);
+    gRules = rules;
+    os_unfair_lock_unlock(&gRulesLock);
+}
+
+#pragma mark - Status (shown in Settings > CarPrivacy > Show Status)
+
 static NSMutableOrderedSet<NSString *> *gHookedDestinations;
 static NSString *gLastSuppressed;
-static NSString *gLastDestinations;
+static NSString *gLastPreviewHidden;
+static NSString *gLastRequest;
 static NSString *gLastLocationAction = @"none yet";
 
 static void CPWriteStatus(void) {
+    CPRules *rules = CPCurrentRules();
+    NSString *rulesSummary = [NSString stringWithFormat:@"%@, %@ %lu app(s), phone previews: %@, location: %@",
+        rules.custom ? @"this car's own rules" : @"default rules",
+        rules.listMode == CPListModeShowOnlyChosen ? @"show only" : @"hide",
+        (unsigned long)rules.apps.count,
+        rules.phonePreviews == CPPhonePreviewsAllApps ? @"hide all" : rules.phonePreviews == CPPhonePreviewsSameApps ? @"hide same apps" : @"off",
+        rules.locationEnabled ? @"auto" : @"off"];
+
     NSDictionary *status = @{
-        @"carPlayActive":     @(gCarPlayActive),
-        @"bluetoothActive":   @(gBluetoothActive),
-        @"inCar":             @(gInCar),
-        @"matchedDevice":     gMatchedDevice ?: @"",
+        @"carPlayActive":      @(gCarPlayActive),
+        @"bluetoothActive":    @(gBluetoothActive),
+        @"simulated":          @(gSimulate),
+        @"inCar":              @(gInCar),
+        @"privacyOn":          @(rules.privacyOn),
+        @"activeCar":          CPActiveCarName() ?: @"",
+        @"rules":              rulesSummary,
         @"hookedDestinations": gHookedDestinations.array ?: @[],
-        @"lastSuppressed":    gLastSuppressed ?: @"",
-        @"lastDestinations":  gLastDestinations ?: @"",
+        @"lastSuppressed":     gLastSuppressed ?: @"",
+        @"lastPreviewHidden":  gLastPreviewHidden ?: @"",
+        @"lastRequest":        gLastRequest ?: @"",
         @"lastLocationAction": gLastLocationAction ?: @"",
-        @"updated":           NSDate.date,
+        @"updated":            NSDate.date,
     };
-    CFPreferencesSetAppValue(CFSTR("status"), (__bridge CFDictionaryRef)status, kStateDomain);
-    CFPreferencesAppSynchronize(kStateDomain);
+    CFPreferencesSetAppValue(CFSTR("status"), (__bridge CFDictionaryRef)status, kCPStateDomain);
+    CFPreferencesAppSynchronize(kCPStateDomain);
 }
 
 static void CPWriteStatusOnMain(void) {
     dispatch_async(dispatch_get_main_queue(), ^{ CPWriteStatus(); });
 }
 
+// Remembers every car seen, so Settings can offer per-car rules for it.
+static void CPNoteSeenCar(NSString *carID, NSString *name, NSString *kind) {
+    static NSMutableSet *noted;
+    if (!noted) noted = [NSMutableSet set];
+    if (!carID.length) return;
+    NSString *token = [NSString stringWithFormat:@"%@|%@", carID, name];
+    if ([noted containsObject:token]) return;
+    [noted addObject:token];
+
+    id existing = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("seenCars"), kCPStateDomain));
+    NSMutableDictionary *cars = [existing isKindOfClass:NSDictionary.class] ? [existing mutableCopy] : [NSMutableDictionary dictionary];
+    cars[carID] = @{ @"name": name ?: carID, @"kind": kind, @"lastSeen": NSDate.date };
+    CFPreferencesSetAppValue(CFSTR("seenCars"), (__bridge CFDictionaryRef)cars, kCPStateDomain);
+    CFPreferencesAppSynchronize(kCPStateDomain);
+}
+
 #pragma mark - Part 1: hiding notifications from CarPlay
 
-static BOOL CPShouldHideFromCar(id request) {
-    if (!gEnabled || !gSuppressEnabled || !request) return NO;
-    if (![request respondsToSelector:@selector(sectionIdentifier)]) return NO;
+static NSString *CPBundleID(id request) {
+    if (![request respondsToSelector:@selector(sectionIdentifier)]) return nil;
     NSString *bundleID = ((NCNotificationRequest *)request).sectionIdentifier;
-    if (![bundleID isKindOfClass:NSString.class]) return NO;
-    os_unfair_lock_lock(&gBlockedAppsLock);
-    BOOL blocked = [gBlockedApps containsObject:bundleID];
-    os_unfair_lock_unlock(&gBlockedAppsLock);
-    return blocked;
+    return [bundleID isKindOfClass:NSString.class] && bundleID.length ? bundleID : nil;
+}
+
+static BOOL CPShouldHideFromCar(id request) {
+    CPRules *rules = CPCurrentRules();
+    if (!rules.privacyOn) return NO;
+    NSString *bundleID = CPBundleID(request);
+    return bundleID && [rules hidesApp:bundleID];
 }
 
 static void CPNoteSuppressed(id request, NSString *where) {
-    NSString *bundleID = ((NCNotificationRequest *)request).sectionIdentifier;
+    NSString *bundleID = CPBundleID(request);
     CPLog(@"Hid %@ from CarPlay (%@)", bundleID, where);
     dispatch_async(dispatch_get_main_queue(), ^{
         gLastSuppressed = [NSString stringWithFormat:@"%@ via %@", bundleID, where];
@@ -146,7 +262,7 @@ static void CPNoteSuppressed(id request, NSString *where) {
     });
 }
 
-// Matches "CarPlay", "CarDestination", ... but not "Card".
+// Matches "CarPlay", "BulletinDestinationCar", ... but not "Card".
 static BOOL CPLooksCarRelated(id value) {
     static NSRegularExpression *regex;
     static dispatch_once_t once;
@@ -158,9 +274,9 @@ static BOOL CPLooksCarRelated(id value) {
     return [regex firstMatchInString:s options:0 range:NSMakeRange(0, s.length)] != nil;
 }
 
-// Layer A: hook the CarPlay notification destination itself, whatever it is called
-// on this iOS build. Hooks are installed per class with blocks so several candidate
-// classes can be handled by the same code.
+// Layer A: hook the CarPlay notification destination itself
+// (SBNotificationCarPlayDestination on iOS 16). Hooks are installed per class
+// with blocks so several candidate classes can be handled by the same code.
 
 static void CPHookBoolMethod(Class cls, SEL sel) {
     if (!class_getInstanceMethod(cls, sel)) return;
@@ -227,32 +343,68 @@ static BOOL CPIsCarDestination(id<CPNotificationDestination> destination) {
     return NO;
 }
 
-// Layer B: strip CarPlay destinations off the request before SpringBoard routes it,
-// so the banner/lock screen/Notification Center copies are untouched.
+// Layer B: edit the request before SpringBoard routes it. Dropping the CarPlay
+// destination leaves the banner / lock screen / Notification Center copies
+// alone; forcing "previews: never" hides the text on the phone as well.
 
-static NCNotificationRequest *CPRequestWithoutCarDestinations(NCNotificationRequest *request) {
-    if (![request respondsToSelector:@selector(requestDestinations)]) return request;
+static NSSet *CPDestinationsWithoutCar(NCNotificationRequest *request) {
+    if (![request respondsToSelector:@selector(requestDestinations)]) return nil;
     NSSet *destinations = request.requestDestinations;
-
-    if (gDebug) {
-        NSString *joined = [[destinations.allObjects valueForKey:@"description"] componentsJoinedByString:@", "];
-        dispatch_async(dispatch_get_main_queue(), ^{ gLastDestinations = joined; });
-    }
-
-    if (!CPShouldHideFromCar(request)) return request;
-
     NSMutableSet *kept = [NSMutableSet setWithCapacity:destinations.count];
     for (id destination in destinations) {
         if (!CPLooksCarRelated(destination)) [kept addObject:destination];
     }
-    if (kept.count == destinations.count) return request;
+    return kept.count == destinations.count ? nil : kept;
+}
+
+static BOOL CPHidePreview(NCMutableNotificationRequest *request) {
+    if (![request respondsToSelector:@selector(options)] || ![request respondsToSelector:@selector(setOptions:)]) return NO;
+    NCNotificationOptions *options = request.options;
+    if (![options respondsToSelector:@selector(mutableCopyWithZone:)]) return NO;
+    NCMutableNotificationOptions *edited = [options mutableCopy];
+    if (![edited respondsToSelector:@selector(setContentPreviewSetting:)]) return NO;
+    [edited setContentPreviewSetting:kCPPreviewNever];
+    [request setOptions:edited];
+    return YES;
+}
+
+static void CPRecordRequestForDebug(NCNotificationRequest *request, NSString *bundleID) {
+    NSString *destinations = @"?", *previews = @"?";
+    if ([request respondsToSelector:@selector(requestDestinations)]) {
+        destinations = [[request.requestDestinations.allObjects valueForKey:@"description"] componentsJoinedByString:@", "];
+    }
+    if ([request respondsToSelector:@selector(options)] && [request.options respondsToSelector:@selector(contentPreviewSetting)]) {
+        previews = [NSString stringWithFormat:@"%lu", (unsigned long)request.options.contentPreviewSetting];
+    }
+    NSString *summary = [NSString stringWithFormat:@"%@ -> [%@], preview setting %@", bundleID, destinations, previews];
+    dispatch_async(dispatch_get_main_queue(), ^{ gLastRequest = summary; });
+}
+
+static NCNotificationRequest *CPProcessRequest(NCNotificationRequest *request) {
+    NSString *bundleID = CPBundleID(request);
+    if (!bundleID) return request;
+    if (gDebug) CPRecordRequestForDebug(request, bundleID);
+
+    CPRules *rules = CPCurrentRules();
+    if (!rules.privacyOn) return request;
+
+    BOOL hidden = [rules hidesApp:bundleID];
+    BOOL hidePreview = rules.inCar && (rules.phonePreviews == CPPhonePreviewsAllApps ||
+                                       (rules.phonePreviews == CPPhonePreviewsSameApps && hidden));
+    NSSet *kept = hidden ? CPDestinationsWithoutCar(request) : nil;
+    if (!kept && !hidePreview) return request;
     if (![request respondsToSelector:@selector(mutableCopyWithZone:)]) return request;
 
-    id copy = [request mutableCopy];
-    if (![copy respondsToSelector:@selector(setRequestDestinations:)]) return request;
-    [copy setRequestDestinations:kept];
-    CPNoteSuppressed(request, @"request destinations");
-    return copy;
+    NCMutableNotificationRequest *copy = [request mutableCopy];
+    if (kept && [copy respondsToSelector:@selector(setRequestDestinations:)]) {
+        [copy setRequestDestinations:kept];
+        CPNoteSuppressed(request, @"request destinations");
+    }
+    if (hidePreview && CPHidePreview(copy)) {
+        CPLog(@"Hid the preview of %@ on the phone", bundleID);
+        dispatch_async(dispatch_get_main_queue(), ^{ gLastPreviewHidden = bundleID; });
+    }
+    return copy ?: request;
 }
 
 %hook NCNotificationDispatcher
@@ -262,12 +414,17 @@ static NCNotificationRequest *CPRequestWithoutCarDestinations(NCNotificationRequ
     %orig;
 }
 
+- (void)registerDestination:(id<CPNotificationDestination>)destination {
+    if (CPIsCarDestination(destination)) CPHookCarDestinationClass([destination class]);
+    %orig;
+}
+
 - (void)postNotificationWithRequest:(NCNotificationRequest *)request {
-    %orig(CPRequestWithoutCarDestinations(request));
+    %orig(CPProcessRequest(request));
 }
 
 - (void)modifyNotificationWithRequest:(NCNotificationRequest *)request {
-    %orig(CPRequestWithoutCarDestinations(request));
+    %orig(CPProcessRequest(request));
 }
 
 %end
@@ -275,6 +432,7 @@ static NCNotificationRequest *CPRequestWithoutCarDestinations(NCNotificationRequ
 #pragma mark - Part 2: Location Services
 
 static NSUInteger gDisconnectGeneration;
+static BOOL gLocationManaged;   // this drive's connect step has run
 
 static dispatch_queue_t CPLocationQueue(void) {
     static dispatch_queue_t queue;
@@ -287,13 +445,13 @@ static dispatch_queue_t CPLocationQueue(void) {
 
 // Persisted so a respring mid-drive doesn't forget who turned location on.
 static BOOL CPWeEnabledLocation(void) {
-    CFPreferencesAppSynchronize(kStateDomain);
-    return CFPreferencesGetAppBooleanValue(CFSTR("weEnabledLocation"), kStateDomain, NULL);
+    CFPreferencesAppSynchronize(kCPStateDomain);
+    return CFPreferencesGetAppBooleanValue(CFSTR("weEnabledLocation"), kCPStateDomain, NULL);
 }
 
 static void CPSetWeEnabledLocation(BOOL value) {
-    CFPreferencesSetAppValue(CFSTR("weEnabledLocation"), value ? kCFBooleanTrue : kCFBooleanFalse, kStateDomain);
-    CFPreferencesAppSynchronize(kStateDomain);
+    CFPreferencesSetAppValue(CFSTR("weEnabledLocation"), value ? kCFBooleanTrue : kCFBooleanFalse, kCPStateDomain);
+    CFPreferencesAppSynchronize(kCPStateDomain);
 }
 
 static void CPNoteLocationAction(NSString *action) {
@@ -304,9 +462,10 @@ static void CPNoteLocationAction(NSString *action) {
     });
 }
 
-static void CPCarDidConnect(void) {
-    gDisconnectGeneration++; // cancels a pending "turn off" from a brief drop-out
-    if (!gLocationEnabled) return;
+// Runs once per drive: on connect, or later if the setting is switched on mid-drive.
+static void CPEnsureLocationForDrive(void) {
+    if (gLocationManaged || !CPCurrentRules().locationEnabled) return;
+    gLocationManaged = YES;
 
     dispatch_async(CPLocationQueue(), ^{
         if ([CLLocationManager locationServicesEnabled]) {
@@ -321,12 +480,13 @@ static void CPCarDidConnect(void) {
 
 static void CPApplyLocationOffPolicy(void) {
     CPLocationOffMode mode = gOffMode;
-    BOOL featureOn = gLocationEnabled;
+    BOOL managed = gLocationManaged;
+    gLocationManaged = NO;
 
     dispatch_async(CPLocationQueue(), ^{
         BOOL weEnabled = CPWeEnabledLocation();
         CPSetWeEnabledLocation(NO);
-        if (!featureOn) return;
+        if (!managed && !weEnabled) return;
 
         if (![CLLocationManager locationServicesEnabled]) {
             CPNoteLocationAction(@"Car disconnected, Location Services already off");
@@ -338,9 +498,14 @@ static void CPApplyLocationOffPolicy(void) {
             [CLLocationManager setLocationServicesEnabled:NO];
             CPNoteLocationAction(@"Car disconnected: turned Location Services off");
         } else {
-            CPNoteLocationAction(@"Car disconnected: left Location Services on (it was on before the drive, or mode is Never)");
+            CPNoteLocationAction(@"Car disconnected: left Location Services on (it was on before the drive, or mode is Leave On)");
         }
     });
+}
+
+static void CPCarDidConnect(void) {
+    gDisconnectGeneration++; // cancels a pending "turn off" from a brief drop-out
+    CPEnsureLocationForDrive();
 }
 
 static void CPCarDidDisconnect(void) {
@@ -354,13 +519,18 @@ static void CPCarDidDisconnect(void) {
 #pragma mark - Car detection
 
 static void CPUpdateCarState(void) {
-    BOOL inCar = gEnabled && ((gTriggerCarPlay && gCarPlayActive) || (gTriggerBluetooth && gBluetoothActive));
-    if (inCar != gInCar) {
-        gInCar = inCar;
-        CPLog(@"Car %@ (CarPlay: %d, Bluetooth: %d %@)", inCar ? @"connected" : @"disconnected",
-              gCarPlayActive, gBluetoothActive, gMatchedDevice ?: @"");
+    BOOL inCar = gEnabled && (gSimulate || (gTriggerCarPlay && gCarPlayActive) || (gTriggerBluetooth && gBluetoothActive));
+    BOOL changed = inCar != gInCar;
+    gInCar = inCar;
+    CPRebuildRules();
+
+    if (changed) {
+        CPLog(@"Car %@ (CarPlay: %d, Bluetooth: %d, simulated: %d, car: %@)", inCar ? @"connected" : @"disconnected",
+              gCarPlayActive, gBluetoothActive, gSimulate, CPActiveCarName() ?: @"-");
         if (inCar) CPCarDidConnect();
         else CPCarDidDisconnect();
+    } else if (inCar) {
+        CPEnsureLocationForDrive();
     }
     CPWriteStatus();
 }
@@ -372,8 +542,40 @@ static BOOL CPAudioRouteIsCarPlay(void) {
     return NO;
 }
 
+static NSString *CPHexString(NSData *data) {
+    NSMutableString *hex = [NSMutableString stringWithCapacity:data.length * 2];
+    const unsigned char *bytes = data.bytes;
+    for (NSUInteger i = 0; i < data.length; i++) [hex appendFormat:@"%02x", bytes[i]];
+    return hex;
+}
+
+// Works out which car a CarPlay session belongs to: its MFi certificate serial
+// if it has one, otherwise its name.
+static void CPIdentifyCarPlaySession(id session) {
+    NSString *carID = nil, *name = nil;
+    @try {
+        id serial = [session respondsToSelector:@selector(MFiCertificateSerialNumber)] ? [session MFiCertificateSerialNumber] : nil;
+        if ([serial isKindOfClass:NSData.class] && [serial length]) serial = CPHexString(serial);
+        if ([serial isKindOfClass:NSString.class] && CPSanitizedID(serial).length) {
+            carID = [@"cp-" stringByAppendingString:CPSanitizedID(serial)];
+        }
+
+        id configuration = [session respondsToSelector:@selector(configuration)] ? [session configuration] : nil;
+        for (NSString *key in @[@"vehicleName", @"name", @"vehicleModelName", @"modelName", @"manufacturerName"]) {
+            if (![configuration respondsToSelector:NSSelectorFromString(key)]) continue;
+            id value = [configuration valueForKey:key];
+            if ([value isKindOfClass:NSString.class] && [value length]) { name = value; break; }
+        }
+    } @catch (__unused NSException *e) {}
+
+    if (!carID && CPSanitizedID(name).length) carID = [@"cp-" stringByAppendingString:CPSanitizedID(name)];
+    gCarPlayCarID = carID;
+    gCarPlayCarName = name;
+}
+
 static void CPRefreshCarPlay(void) {
     gCarPlayActive = gCarPlaySession || CPAudioRouteIsCarPlay();
+    if (gCarPlayActive) CPNoteSeenCar(CPActiveCarID(), CPActiveCarName(), @"CarPlay");
     CPUpdateCarState();
 }
 
@@ -392,16 +594,15 @@ static void CPRefreshBluetooth(BluetoothDevice *leaving) {
     BluetoothManager *manager = [NSClassFromString(@"BluetoothManager") sharedInstance];
     NSString *leavingAddress = [leaving respondsToSelector:@selector(address)] ? leaving.address : nil;
 
-    NSString *matched = nil;
+    BluetoothDevice *matched = nil;
     for (BluetoothDevice *device in manager.connectedDevices) {
         if (leavingAddress && [device.address isEqualToString:leavingAddress]) continue;
-        if (CPIsCarBluetoothDevice(device)) {
-            matched = device.name ?: device.address;
-            break;
-        }
+        if (CPIsCarBluetoothDevice(device)) { matched = device; break; }
     }
     gBluetoothActive = matched != nil;
-    gMatchedDevice = matched;
+    gBluetoothCarName = matched ? (matched.name ?: matched.address) : nil;
+    gBluetoothCarID = matched.address.length ? CPBluetoothCarID(matched.address) : nil;
+    if (gBluetoothCarID) CPNoteSeenCar(gBluetoothCarID, gBluetoothCarName, @"Bluetooth");
     CPUpdateCarState();
 }
 
@@ -412,12 +613,14 @@ static void CPRefreshBluetooth(BluetoothDevice *leaving) {
 - (void)sessionDidConnect:(id)session {
     dispatch_async(dispatch_get_main_queue(), ^{
         gCarPlaySession = YES;
+        CPIdentifyCarPlaySession(session);
         CPRefreshCarPlay();
     });
 }
 - (void)sessionDidDisconnect:(id)session {
     dispatch_async(dispatch_get_main_queue(), ^{
         gCarPlaySession = NO;
+        gCarPlayCarID = gCarPlayCarName = nil;
         CPRefreshCarPlay();
     });
 }
@@ -433,6 +636,15 @@ static void CPStartDetection(void) {
     dlopen("/System/Library/PrivateFrameworks/CarKit.framework/CarKit", RTLD_LAZY);
     dlopen("/System/Library/PrivateFrameworks/BluetoothManager.framework/BluetoothManager", RTLD_LAZY);
 
+    // SpringBoard's own CarPlay notification destination, whatever its class is.
+    SpringBoard *springBoard = (SpringBoard *)UIApplication.sharedApplication;
+    if ([springBoard respondsToSelector:@selector(notificationDispatcher)]) {
+        SBNCNotificationDispatcher *dispatcher = [springBoard notificationDispatcher];
+        if ([dispatcher respondsToSelector:@selector(carDestination)]) {
+            CPHookCarDestinationClass([[dispatcher carDestination] class]);
+        }
+    }
+
     // CarPlay (wired and wireless)
     Class statusClass = NSClassFromString(@"CARSessionStatus");
     if (statusClass) {
@@ -442,7 +654,9 @@ static void CPStartDetection(void) {
             [gSessionStatus addSessionObserver:gCarPlayObserver];
         }
         if ([gSessionStatus respondsToSelector:@selector(currentSession)]) {
-            gCarPlaySession = gSessionStatus.currentSession != nil;
+            id session = gSessionStatus.currentSession;
+            gCarPlaySession = session != nil;
+            if (session) CPIdentifyCarPlaySession(session);
         }
     } else {
         CPLog(@"CARSessionStatus not found; falling back to the CarPlay audio route only");
@@ -487,8 +701,8 @@ static void CPStartDetection(void) {
 static void CPPrefsChanged(CFNotificationCenterRef center, void *observer, CFStringRef name, const void *object, CFDictionaryRef userInfo) {
     dispatch_async(dispatch_get_main_queue(), ^{
         CPReloadPrefs();
-        CPRefreshBluetooth(nil); // re-runs CPUpdateCarState with the new device list
-        if (!gDetectionStarted) CPUpdateCarState();
+        if (gDetectionStarted) CPRefreshBluetooth(nil); // re-matches the device list, then updates the car state
+        else CPUpdateCarState();
     });
 }
 
@@ -499,13 +713,15 @@ static void CPStatusRequested(CFNotificationCenterRef center, void *observer, CF
 %ctor {
     gHookedDestinations = [NSMutableOrderedSet orderedSet];
     CPReloadPrefs();
+    CPRebuildRules();
 
     CFNotificationCenterRef darwin = CFNotificationCenterGetDarwinNotifyCenter();
-    CFNotificationCenterAddObserver(darwin, NULL, CPPrefsChanged, kPrefsChanged, NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
-    CFNotificationCenterAddObserver(darwin, NULL, CPStatusRequested, kStatusRequest, NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
+    CFNotificationCenterAddObserver(darwin, NULL, CPPrefsChanged, CFSTR(kCPPrefsChanged), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
+    CFNotificationCenterAddObserver(darwin, NULL, CPStatusRequested, CFSTR(kCPStatusRequest), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
 
-    // Known names of the CarPlay destination; anything else is caught by -addDestination:.
-    for (NSString *name in @[@"SBNotificationCarDestination", @"SBNCCarDestination", @"CARNotificationDestination"]) {
+    // Known names of the CarPlay destination; anything else is caught at launch
+    // through SpringBoard's dispatcher or when a destination registers.
+    for (NSString *name in @[@"SBNotificationCarPlayDestination", @"SBNotificationCarDestination"]) {
         CPHookCarDestinationClass(NSClassFromString(name));
     }
 

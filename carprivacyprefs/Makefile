@@ -7,7 +7,7 @@ include $(THEOS)/makefiles/common.mk
 
 BUNDLE_NAME = CarPrivacyPrefs
 
-CarPrivacyPrefs_FILES = CPRootListController.m CPDevicePickerController.m
+CarPrivacyPrefs_FILES = CPRootListController.m CPDevicePickerController.m CPCarsController.m
 CarPrivacyPrefs_FRAMEWORKS = UIKit CoreLocation
 CarPrivacyPrefs_PRIVATE_FRAMEWORKS = Preferences
 CarPrivacyPrefs_INSTALL_PATH = /Library/PreferenceBundles
