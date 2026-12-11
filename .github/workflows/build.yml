@@ -14,8 +14,34 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # Homebrew is sometimes slow or unreachable. Skip tools that are already
+      # there, give each install a time limit, and fall back where possible.
       - name: Install build tools
-        run: brew install ldid xz make
+        timeout-minutes: 12
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+        run: |
+          have() { command -v "$1" > /dev/null 2>&1; }
+          brew_install() {   # macOS has no `timeout`; the alarm survives exec
+            perl -e 'alarm shift; exec @ARGV' 150 brew install "$1" || echo "::warning::brew install $1 did not finish"
+          }
+          have xz    || brew_install xz
+          have gmake || brew_install make
+          have ldid  || brew_install ldid
+
+          if ! have ldid; then
+            curl --fail --silent --show-error --location --retry 3 --output /usr/local/bin/ldid \
+              https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_macosx_x86_64
+            chmod +x /usr/local/bin/ldid
+          fi
+          if ! have gmake; then
+            echo "::warning::GNU make 4 is unavailable; building with the system make"
+            ln -sf "$(command -v make)" /usr/local/bin/gmake
+          fi
+          have xz && have ldid && have gmake
+          gmake --version | head -1
 
       - name: Install roothide Theos
         run: |
