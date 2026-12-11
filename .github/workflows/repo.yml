@@ -60,9 +60,15 @@ jobs:
           done
           ls -l new/debs
 
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update --quiet
+          sudo apt-get install --yes --no-install-recommends dpkg-dev apt-utils xz-utils bzip2 zstd
+
       - name: Build the package index
         run: |
           set -euo pipefail
+          trap 'echo "::error::line $LINENO failed: $BASH_COMMAND"' ERR
           cp repo/index.html repo/CydiaIcon.png new/
           touch new/.nojekyll
           cd new
