@@ -17,16 +17,16 @@ Icon: https://raw.githubusercontent.com/cobradarsh/CarPrivacy/main/icons/CarPriv
 Name: CarPrivacy
 
 Package: com.cobradarsh.callhider
-Version: 1.8.3
+Version: 1.8.6
 Architecture: iphoneos-arm64e
 Maintainer: cobradarsh
 Installed-Size: 532
 Depends: mobilesubstrate, preferenceloader, firmware (>= 16.0)
-Filename: debs/com.cobradarsh.callhider_1.8.3_iphoneos-arm64e.deb
-Size: 86262
-MD5sum: fe72d7156b0cc97ffa695fe3df6f9d02
-SHA1: f04ae08da15334373424091c9e3ef0508b5ac8f5
-SHA256: 7906f66a84b94b718169917a659fcc1b0fb7742808bde065521a5984635c7dd2
+Filename: debs/com.cobradarsh.callhider_1.8.6_iphoneos-arm64e.deb
+Size: 94270
+MD5sum: 29b20bfb43be4616cd1abc9d44e8ecda
+SHA1: e36079756eb8693dc4ac9655d036f4b898691d11
+SHA256: c40fe8d547ac1fc1b3eff1a223d6a8bef602fa015f18954ff571c20685bcaf24
 Section: Tweaks
 Description: Silently hide incoming calls (cellular and VoIP) from selected contacts behind a movable red indicator — no screen wake, no banner, no ring.
 Author: cobradarsh
