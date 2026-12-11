@@ -1,33 +1,33 @@
 Architectures: iphoneos-arm64e
 Codename: ios
 Components: main
-Date: Fri, 11 Dec 2026 01:24:12 +0000
+Date: Fri, 11 Dec 2026 01:57:17 +0000
 Description: CarPrivacy, CallHider and AMScreen for roothide iOS 16
 Label: Adarsh's Tweaks
 Origin: Adarsh's Tweaks
 Suite: stable
 Version: 1.0
 MD5Sum:
- d5708121f53f7968c69a9abd31479b5f             2083 Packages
- a4e8805556de4b4df8e31d5451c8b8a4             1106 Packages.bz2
- 0c9fbdc96c707dce3a479e98eb8b5fbc             1013 Packages.gz
- ec37d24bf5dd2bc63d0062673d1401fe             1092 Packages.xz
- d8a2bc98d14b0fb84b0eee091a699258             1023 Packages.zst
+ dea0467260bae50bd00f9ba3678b8d3d             2083 Packages
+ 93479e419ca94e6a0678da0fd3b51173             1116 Packages.bz2
+ 117f55ac174c720bca7a2a2eccf30eb0             1008 Packages.gz
+ f353f575e41bb8190c2838730e5bbb30             1092 Packages.xz
+ d328bda766acfeac14d5be56e9d9ed5c             1022 Packages.zst
 SHA1:
- 29ff796dedff103d2d6a2113aff2708731e0b458             2083 Packages
- cb7218745dc6ecea4ca8ea1fa0f4c728288ec936             1106 Packages.bz2
- d5e697dee07ac8ec9f25a3287fafd7b039132abe             1013 Packages.gz
- 1b2fc6314b69c7c02ef9ef07da704fdf23017c1e             1092 Packages.xz
- cad3bfb90065a6e08ea760e6ac7b49602ed37283             1023 Packages.zst
+ f7134e0f8ae0bc67218fb305ea6f6979dbb89fae             2083 Packages
+ 597f966edfee02f5fb630aa63f79660174adb821             1116 Packages.bz2
+ fec1e6ea9e60e9f0c2a3cfc56b68a3fbf7b1ca42             1008 Packages.gz
+ 93f8aded6154a43ad97d180b78c406d8089a0042             1092 Packages.xz
+ 8c4fa0cbfab7bd0ee81504db2226f5fe03251561             1022 Packages.zst
 SHA256:
- 065f7130ee45a47a4889039a9718671cfcc9c9c6aa5fb8b5fc9821e4477148b0             2083 Packages
- 5738a908a8728f2d6de61559c53b2d6d23afb89bf02f36b38ab4dd4ac9086efc             1106 Packages.bz2
- fb032f54d51b7676bb96ced3bb2f85b034b3945fc856a9801c5893c02a951bac             1013 Packages.gz
- 8f920f422f2527a6a0a4921d788ecb158713258ac7dcc603fe4cff03c8bd1d29             1092 Packages.xz
- 604a211431ca48ca8e22865b6e21f37b5282ca8bccbd5f898f57bc1d9fa1eae5             1023 Packages.zst
+ be35d641428c24d846437897d866bcaef0885f1a438c6264fc0d85c8212f1483             2083 Packages
+ d5f5ce37babe2a4791a22b23785f4210ee0031ad33b34d60db34c39b8ab592ba             1116 Packages.bz2
+ d88f43908309f4dd3a8ba981523bc25e2e403550b45e90e89957de3be1ae79d9             1008 Packages.gz
+ 6811583565ed78bc9351dc3b04b95e884937afc0447cfdfc04206100fd8c8f98             1092 Packages.xz
+ 7e6ee687a506d32287b7501a7040bf1d5a3977775dd100a406387a4ba5b2ea45             1022 Packages.zst
 SHA512:
- 5af0718393a88b21a87acff4db8d17a538710315e4964f083c9c16663153b7ddac771c940c2f322d87b89e0195427347f9ca0776100661eefa9244e626b47c24             2083 Packages
- 001a771aed16705ca554d0402bf6b2da7ead2bdec87589b5dd4fe4533eed074a97648d2a574ec9591c697c2b202b214c9e14fbc1704ba97721e0fd805b0ef1d9             1106 Packages.bz2
- 3ce8af43c5033cefbf03d078d6c0d17bf183bad719573e55ac2c4b4098edf8b575f938f7c0ad20e28211beae3e407c417b24b1fdb6389bf792880e85efeacf62             1013 Packages.gz
- edf418e2570b04db416db042fa3d4bc5bfe0694b9ba3084fa674a4a4eeec2085ba53cd4352e0c94e69cfebd7345aa768e3b9f8fac52f716cc5a92849bce04a75             1092 Packages.xz
- ab5ba9cb6928d3999c36af81ec60b94f650a052bd78a397562a1b1bcadd77b46e1685a16f06febfa28b63fc32ef456f599f83e452af70e0994d6ce479f51eb88             1023 Packages.zst
+ f189efc915e83481ef06e32849c71f21d31ee676fdb481708dfd47b3d9630bc9b1bd2c80a1b18633961190d9eb02c9168ab22dd4ae144988b7d18ccd8062b0c7             2083 Packages
+ e9102dbdc12dc337943aa3c0c7c01d6f64ef24f209d2953f9eca37835e2d2e9527fe159ca8a53e557d59def83303655cd3de66a458c0fd11a009fd8485c96c9e             1116 Packages.bz2
+ 377de961a6771034345d88474e767f96ea77a6893318a12b40c340dccfd3ac409c3d1180b04987f6d5e2e3ef275829c868217adaa11b6ed81a89bed4b69c4fc3             1008 Packages.gz
+ 473d07793d61651e33b539db94c7f98b2a21b564adeb102f1c5f8b172b01b1ac1953e112b4d08ace50850b0123272d7e8492a03f0b319e9a64333e71732b0306             1092 Packages.xz
+ 4a7ae055fda762950e5c8f6c36f8acf0a62d206f1ce9381d9adeccf4edf58c8a0349695d704b3f61c7aa718b3fd7da6b18cac4059b04bc11209c10090be32b1c             1022 Packages.zst

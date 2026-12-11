@@ -1,15 +1,15 @@
 Package: com.adarsh.carprivacy
-Version: 1.1.0
+Version: 1.1.1
 Architecture: iphoneos-arm64e
 Maintainer: Adarsh
 Installed-Size: 620
 Depends: mobilesubstrate (>= 0.9.5000), preferenceloader, com.opa334.altlist
 Recommends: com.opa334.ccsupport
-Filename: debs/com.adarsh.carprivacy_1.1.0_iphoneos-arm64e.deb
-Size: 45478
-MD5sum: 038ef40fb982453b669e9d642c5f7aee
-SHA1: 9f0be66ab73bc19ebe3fa2f94d18f262470b1317
-SHA256: d97598111fd594573e47484942ceb04c39a94dfa48d9f9d005961a382ee83dd4
+Filename: debs/com.adarsh.carprivacy_1.1.1_iphoneos-arm64e.deb
+Size: 45930
+MD5sum: c0467932d002d5802f70edeaff13fa09
+SHA1: a041e14a249f09ce924d21765aed70003d139248
+SHA256: 048a6220567e74a52af8da825a98f4e5fe92ea1979f45f03995b004d822c8d42
 Section: Tweaks
 Description: Keep notifications off your CarPlay screen (per app and per car), hide message previews on the phone while driving, and turn Location Services on automatically in the car.
 Author: Adarsh
